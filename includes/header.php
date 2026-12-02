@@ -1,3 +1,4 @@
+
 <?php
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -12,13 +13,18 @@ $isLoggedIn = isset($_SESSION['user_id']);
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+
     <title><?= htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8') ?> | AutoCare</title>
+
     <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/profile.css">
+
     <script src="js/app.js" defer></script>
 </head>
 <body>
 
 <header class="site-header">
+
     <a class="brand" href="index.php">
         <span class="brand-mark">A</span>
         <span>
@@ -32,6 +38,7 @@ $isLoggedIn = isset($_SESSION['user_id']);
             aria-expanded="false">☰</button>
 
     <nav class="main-nav">
+
         <a class="<?= $activePage === 'home' ? 'active' : '' ?>"
            href="index.php">Басты бет</a>
 
@@ -46,6 +53,9 @@ $isLoggedIn = isset($_SESSION['user_id']);
             <a class="<?= $activePage === 'appointments' ? 'active' : '' ?>"
                href="appointments.php">Менің жазылуларым</a>
 
+            <a class="<?= $activePage === 'profile' ? 'active' : '' ?>"
+               href="profile.php">Менің профилім</a>
+
             <a href="logout.php">Шығу</a>
 
         <?php else: ?>
@@ -59,5 +69,7 @@ $isLoggedIn = isset($_SESSION['user_id']);
             </a>
 
         <?php endif; ?>
+
     </nav>
+
 </header>
