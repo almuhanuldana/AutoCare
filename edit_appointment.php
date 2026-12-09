@@ -8,16 +8,6 @@ require_once __DIR__ . '/config/database.php';
 $userId = (int)$_SESSION['user_id'];
 $error = '';
 
-// CSRF токенін дайындау
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-}
-$csrfToken = $_SESSION['csrf_token'];
-
-function h($value) {
-    return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
-}
-
 // Жазылу ID-сін тексеру
 $id = filter_var($_GET['id'] ?? $_POST['id'] ?? null, FILTER_VALIDATE_INT);
 
@@ -41,6 +31,13 @@ if (!$appointment) {
     exit('Жазылу табылмады немесе оған рұқсатыңыз жоқ.');
 }
 
+// Жұмыс басталған немесе аяқталған жазылуды клиент өзгерте алмайды
+if (!canClientChange($appointment['status'])) {
+    $_SESSION['flash_success'] = '№' . (int)$id . ' жазылудың мәртебесі «' . statusLabel($appointment['status']) . '», оны өзгертуге болмайды.';
+    header('Location: appointments.php');
+    exit;
+}
+
 // Белсенді қызметтер тізімі
 $servicesStmt = $pdo->query("
     SELECT id, service_name
@@ -50,34 +47,22 @@ $servicesStmt = $pdo->query("
 ");
 $services = $servicesStmt->fetchAll();
 
-// Қолжетімді уақыттар
-$validTimes = [
-    '09:00', '10:00', '11:00', '12:00',
-    '14:00', '15:00', '16:00', '17:00'
-];
-
 // Форманы өңдеу
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // CSRF токенін тексеру
-    $postedToken = $_POST['csrf_token'] ?? '';
-
-    if (!is_string($postedToken) || !hash_equals($csrfToken, $postedToken)) {
+    if (!csrfIsValid()) {
         http_response_code(403);
         exit('Қауіпсіздік тексерісінен өту мүмкін болмады. Бетті жаңартып көріңіз.');
     }
 
-    $make = trim($_POST['make'] ?? '');
-    $model = trim($_POST['model'] ?? '');
-    $plate = trim($_POST['plate_number'] ?? '');
-    $serviceId = filter_var($_POST['service_id'] ?? null, FILTER_VALIDATE_INT);
-    $date = $_POST['appointment_date'] ?? '';
-    $time = $_POST['appointment_time'] ?? '';
-    $notes = trim($_POST['notes'] ?? '');
-
-    // Күннің нақты бар-жоғын тексеру
-    $dateObject = DateTime::createFromFormat('!Y-m-d', $date);
-    $validDate = $dateObject && $dateObject->format('Y-m-d') === $date;
+    $make = postString('make');
+    $model = postString('model');
+    $plate = mb_strtoupper(postString('plate_number'));
+    $serviceId = filter_var($_POST['service_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $date = postString('appointment_date');
+    $time = postString('appointment_time');
+    $notes = postString('notes');
 
     if (
         $make === '' ||
@@ -89,20 +74,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Барлық міндетті өрісті толтырыңыз.';
 
     } elseif (
-        strlen($make) > 80 ||
-        strlen($model) > 80 ||
-        strlen($plate) > 20
+        mb_strlen($make) > 80 ||
+        mb_strlen($model) > 80 ||
+        mb_strlen($plate) > 20
     ) {
         $error = 'Көлік туралы енгізілген мәлімет тым ұзын.';
 
-    } elseif (
-        !$validDate ||
-        $date < date('Y-m-d')
-    ) {
-        $error = 'Күнді дұрыс таңдаңыз. Өткен күнге жазылуға болмайды.';
+    } elseif ($plate !== '' && !preg_match('/^[0-9A-ZА-ЯӘҒҚҢӨҰҮҺІ\s\-]{4,20}$/u', $plate)) {
+        $error = 'Мемлекеттік нөмірді дұрыс енгізіңіз (мысалы: 123ABC02).';
 
-    } elseif (!in_array($time, $validTimes, true)) {
-        $error = 'Уақытты тізімнен таңдаңыз.';
+    } elseif (($slotError = validateSlot($date, $time)) !== '') {
+        $error = $slotError;
+
+    } elseif (slotIsTaken($pdo, $date, $time, (int)$id)) {
+        $error = 'Бұл күні ' . $time . ' уақыты бос емес. Басқа уақытты таңдаңыз.';
 
     } elseif (mb_strlen($notes) > 1000) {
         $error = 'Түсініктеме 1000 таңбадан аспауы керек.';
@@ -161,6 +146,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $pdo->commit();
 
+                $_SESSION['flash_success'] = '№' . (int)$id . ' жазылу сәтті жаңартылды.';
                 header('Location: appointments.php');
                 exit;
 
@@ -201,10 +187,10 @@ require_once __DIR__ . '/includes/header.php';
         <form class="form-panel" method="POST" action="edit_appointment.php">
 
             <input type="hidden" name="id" value="<?= (int)$id ?>">
-            <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
+            <?= csrfField() ?>
 
             <?php if ($error): ?>
-                <div class="notice"><?= h($error) ?></div>
+                <div class="notice notice-error"><?= h($error) ?></div>
             <?php endif; ?>
 
             <div class="form-heading">
@@ -268,7 +254,9 @@ require_once __DIR__ . '/includes/header.php';
                     <input
                         type="date"
                         name="appointment_date"
+                        id="bookingDate"
                         min="<?= date('Y-m-d') ?>"
+                        max="<?= date('Y-m-d', strtotime('+60 days')) ?>"
                         required
                         value="<?= h($appointment['appointment_date']) ?>"
                     >
@@ -276,8 +264,8 @@ require_once __DIR__ . '/includes/header.php';
 
                 <label>
                     Уақыты
-                    <select name="appointment_time" required>
-                        <?php foreach ($validTimes as $time): ?>
+                    <select name="appointment_time" id="bookingTime" required>
+                        <?php foreach (allTimeSlots() as $time): ?>
                             <option
                                 value="<?= h($time) ?>"
                                 <?= substr($appointment['appointment_time'], 0, 5) === $time ? 'selected' : '' ?>
@@ -287,6 +275,8 @@ require_once __DIR__ . '/includes/header.php';
                         <?php endforeach; ?>
                     </select>
                 </label>
+
+                <p class="field-hint wide-field" id="dateHint">Жексенбі — демалыс. Сенбі күні 10:00–16:00.</p>
 
                 <label class="wide-field">
                     Қосымша түсініктеме
@@ -299,9 +289,8 @@ require_once __DIR__ . '/includes/header.php';
                 Өзгерістерді сақтау →
             </button>
 
-            <a class="button button-outline full-button"
-               href="appointments.php"
-               style="margin-top:10px;">
+            <a class="button button-outline full-button back-button"
+               href="appointments.php">
                 Артқа қайту
             </a>
 
