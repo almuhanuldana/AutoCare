@@ -1,0 +1,22 @@
+# AutoCare: Apache қауіпсіздік баптаулары (XAMPP және InfinityFree)
+
+# Папкалардың ішіндегі файлдар тізімін көрсетпеу
+Options -Indexes
+
+# Басты бет
+DirectoryIndex index.php
+
+# Қызметтік папкаларға браузерден кіруге тыйым салу
+RedirectMatch 403 ^.*/(config|includes|database|weekly-reports)/.*$
+
+# .md, .sql, .log және жасырын файлдарды ашпау
+<FilesMatch "(\.(sql|md|log|example\.php)|^\.)">
+    Require all denied
+</FilesMatch>
+
+# Браузерге қосымша қауіпсіздік тақырыптары
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+    Header set X-Frame-Options "SAMEORIGIN"
+    Header set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
