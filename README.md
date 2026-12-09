@@ -1,6 +1,6 @@
 # AutoCare — Автосервис қызметтерін басқару жүйесі
 
-**🌐 Онлайн нұсқасы:** https://САЙТ-АТАУЫ.infinityfreeapp.com
+**🌐 Онлайн нұсқасы:** https://autocare-uldanay.infinityfreeapp.com
 
 ## Жоба туралы
 
