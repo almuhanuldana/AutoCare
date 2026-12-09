@@ -1,4 +1,3 @@
-
 <?php
 $pageTitle = 'Менің профилім';
 $activePage = 'profile';
@@ -10,20 +9,6 @@ $userId = (int) $_SESSION['user_id'];
 $error = '';
 $success = '';
 
-// CSRF қорғанысы
-if (empty($_SESSION['profile_csrf'])) {
-    $_SESSION['profile_csrf'] = bin2hex(random_bytes(32));
-}
-
-// XSS қорғанысы
-function profileEscape($value) {
-    return htmlspecialchars(
-        (string) $value,
-        ENT_QUOTES,
-        'UTF-8'
-    );
-}
-
 // Пайдаланушы мәліметтерін алу
 $stmt = $pdo->prepare(
     "SELECT id, full_name, email, phone, created_at
@@ -32,7 +17,7 @@ $stmt = $pdo->prepare(
 );
 
 $stmt->execute([$userId]);
-$user = $stmt->fetch(PDO::FETCH_ASSOC);
+$user = $stmt->fetch();
 
 if (!$user) {
     $_SESSION = [];
@@ -44,21 +29,13 @@ if (!$user) {
 // Профильді өзгерту
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
-    $token = $_POST['csrf_token'] ?? '';
-
-    $name = isset($_POST['full_name'])
-        && is_string($_POST['full_name'])
-        ? trim($_POST['full_name']) : '';
-
-    $phone = isset($_POST['phone'])
-        && is_string($_POST['phone'])
-        ? trim($_POST['phone']) : '';
+    $name = postString('full_name');
+    $phone = postString('phone');
 
     $phoneDigits = preg_replace('/\D/', '', $phone);
 
     // Қауіпсіздік пен валидация
-    if (!is_string($token) ||
-        !hash_equals($_SESSION['profile_csrf'], $token)) {
+    if (!csrfIsValid()) {
 
         $error = 'Қауіпсіздік қатесі. Бетті жаңартыңыз.';
 
@@ -97,9 +74,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $_SESSION['profile_success'] =
             'Жеке мәліметтер сәтті сақталды!';
-
-        $_SESSION['profile_csrf'] =
-            bin2hex(random_bytes(32));
 
         header('Location: profile.php');
         exit;
@@ -184,7 +158,7 @@ require_once __DIR__ . '/includes/header.php';
         <section class="profile-user-card">
 
             <div class="profile-avatar">
-                <?= profileEscape(
+                <?= h(
                     mb_strtoupper(
                         mb_substr($user['full_name'], 0, 1)
                     )
@@ -192,11 +166,11 @@ require_once __DIR__ . '/includes/header.php';
             </div>
 
             <h2>
-                <?= profileEscape($user['full_name']) ?>
+                <?= h($user['full_name']) ?>
             </h2>
 
             <p class="profile-email">
-                <?= profileEscape($user['email']) ?>
+                <?= h($user['email']) ?>
             </p>
 
             <span class="profile-status">
@@ -246,7 +220,7 @@ require_once __DIR__ . '/includes/header.php';
             <?php if ($error): ?>
 
                 <div class="profile-error">
-                    <?= profileEscape($error) ?>
+                    <?= h($error) ?>
                 </div>
 
             <?php endif; ?>
@@ -254,18 +228,14 @@ require_once __DIR__ . '/includes/header.php';
             <?php if ($success): ?>
 
                 <div class="profile-success">
-                    <?= profileEscape($success) ?>
+                    <?= h($success) ?>
                 </div>
 
             <?php endif; ?>
 
             <form method="POST" class="auth-form">
 
-                <input type="hidden"
-                       name="csrf_token"
-                       value="<?= profileEscape(
-                           $_SESSION['profile_csrf']
-                       ) ?>">
+                <?= csrfField() ?>
 
                 <label>
                     Аты-жөні
@@ -275,7 +245,7 @@ require_once __DIR__ . '/includes/header.php';
                            minlength="3"
                            maxlength="120"
                            required
-                           value="<?= profileEscape(
+                           value="<?= h(
                                $user['full_name']
                            ) ?>">
                 </label>
@@ -285,7 +255,7 @@ require_once __DIR__ . '/includes/header.php';
 
                     <input type="email"
                            readonly
-                           value="<?= profileEscape(
+                           value="<?= h(
                                $user['email']
                            ) ?>">
                 </label>
@@ -297,7 +267,7 @@ require_once __DIR__ . '/includes/header.php';
                            name="phone"
                            maxlength="25"
                            required
-                           value="<?= profileEscape(
+                           value="<?= h(
                                $user['phone']
                            ) ?>">
                 </label>
