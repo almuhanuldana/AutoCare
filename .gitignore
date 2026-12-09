@@ -1,4 +1,5 @@
 # Құпия және уақытша файлдарды GitHub-қа жүктемеу
+config/db_config.php
 .env
 .DS_Store
 Thumbs.db
