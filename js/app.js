@@ -1,4 +1,9 @@
+// AutoCare: интерфейстің клиенттік (браузер) бөлігі.
+// Маңызды тексерістердің бәрі серверде (PHP) қайталанады, JS тек ыңғайлылық үшін.
+
 document.addEventListener("DOMContentLoaded", () => {
+
+  // 1. Мобильді мәзір
   const menuButton = document.querySelector(".menu-toggle");
   const nav = document.querySelector(".main-nav");
   if (menuButton && nav) {
@@ -8,78 +13,64 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  // Қызметтер бетіндегі браузерлік демо іздеу және сүзгі.
-  const search = document.getElementById("serviceSearch");
-  const filter = document.getElementById("serviceFilter");
-  const grid = document.getElementById("serviceGrid");
-  if (search && filter && grid) {
-    const cards = [...grid.querySelectorAll(".catalog-card")];
-    const count = document.getElementById("serviceCount");
-    const empty = document.getElementById("emptyServices");
-    const updateServices = () => {
-      const query = search.value.trim().toLocaleLowerCase("kk");
-      const category = filter.value;
-      let visible = 0;
-      cards.forEach(card => {
-        const matchesName = card.dataset.name.toLocaleLowerCase("kk").includes(query);
-        const matchesCategory = category === "all" || card.dataset.category === category;
-        const show = matchesName && matchesCategory;
-        card.hidden = !show;
-        if (show) visible++;
-      });
-      count.textContent = `${visible} қызмет`;
-      empty.hidden = visible !== 0;
-    };
-    search.addEventListener("input", updateServices);
-    filter.addEventListener("change", updateServices);
-  }
-
-  // Қызметтер каталогынан жазылуға өткенде таңдалған қызметті алдын ала толтыру.
-  const bookingService = document.getElementById("bookingService");
-  if (bookingService) {
-    const params = new URLSearchParams(window.location.search);
-    const selectedService = params.get("service");
-    if (selectedService) {
-      [...bookingService.options].forEach(option => {
-        if (option.text.trim() === selectedService) option.selected = true;
-      });
-    }
-  }
-
-  // Күн өрісінде өткен күнді таңдауға жол бермеу.
-  const dateInput = document.getElementById("bookingDate");
-  if (dateInput) {
-    const today = new Date();
-    const localToday = new Date(today.getTime() - today.getTimezoneOffset() * 60000)
-      .toISOString().split("T")[0];
-    dateInput.min = localToday;
-  }
-
-  const bookingForm = document.getElementById("bookingForm");
-  if (bookingForm) {
-    bookingForm.addEventListener("submit", event => {
-      event.preventDefault();
-      if (!bookingForm.reportValidity()) return;
-      const data = new FormData(bookingForm);
-      const message = document.getElementById("bookingMessage");
-      message.textContent = `Рақмет, ${data.get("full_name")}! «${data.get("service")}» қызметіне өтінім формасы толтырылды. Бұл демо болғандықтан, мәліметтер базаға сақталған жоқ.`;
-      message.hidden = false;
-      message.scrollIntoView({behavior: "smooth", block: "nearest"});
-      bookingForm.reset();
-      if (dateInput) dateInput.min = new Date().toISOString().split("T")[0];
-    });
-  }
-
-  // Кіру/тіркелу формаларының визуалды демо әрекеті.
-  document.querySelectorAll("#demoForm").forEach(form => {
+  // 2. Жою алдында растау терезесі
+  document.querySelectorAll("form[data-confirm]").forEach(form => {
     form.addEventListener("submit", event => {
-      event.preventDefault();
-      if (!form.reportValidity()) return;
-      const message = form.querySelector("#demoMessage");
-      if (message) {
-        message.textContent = "Форма дұрыс толтырылды. Нақты тіркелу/кіру PHP және MySQL қосылған келесі кезеңде іске асырылады.";
-        message.hidden = false;
+      if (!window.confirm(form.dataset.confirm)) {
+        event.preventDefault();
       }
     });
   });
+
+  // 3. Бұрын тіркелген көлік таңдалса, жаңа көлік өрістерін жасыру
+  const vehicleSelect = document.getElementById("vehicleSelect");
+  const newVehicleFields = document.getElementById("newVehicleFields");
+  if (vehicleSelect && newVehicleFields) {
+    const toggleVehicleFields = () => {
+      const isNew = vehicleSelect.value === "new";
+      newVehicleFields.hidden = !isNew;
+      newVehicleFields.querySelectorAll("input[name=car_make], input[name=car_model]")
+        .forEach(input => { input.required = isNew; });
+    };
+    vehicleSelect.addEventListener("change", toggleVehicleFields);
+    toggleVehicleFields();
+  } else if (newVehicleFields) {
+    newVehicleFields.querySelectorAll("input[name=car_make], input[name=car_model]")
+      .forEach(input => { input.required = true; });
+  }
+
+  // 4. Жұмыс кестесі: жексенбі — демалыс, сенбі — 10:00–16:00
+  const dateInput = document.getElementById("bookingDate");
+  const timeSelect = document.getElementById("bookingTime");
+  const hint = document.getElementById("dateHint");
+  const saturdaySlots = ["10:00", "11:00", "12:00", "14:00", "15:00"];
+
+  if (dateInput && timeSelect) {
+    const updateSlots = () => {
+      if (!dateInput.value) return;
+      const day = new Date(dateInput.value + "T00:00:00").getDay(); // 0 = жексенбі, 6 = сенбі
+      const isSunday = day === 0;
+      const isSaturday = day === 6;
+
+      [...timeSelect.options].forEach(option => {
+        if (!option.value) return;
+        option.disabled = isSunday || (isSaturday && !saturdaySlots.includes(option.value));
+      });
+      if (timeSelect.selectedOptions[0] && timeSelect.selectedOptions[0].disabled) {
+        timeSelect.value = "";
+      }
+
+      if (hint) {
+        hint.textContent = isSunday
+          ? "Жексенбі — демалыс күні. Басқа күнді таңдаңыз."
+          : isSaturday
+            ? "Сенбі күні 10:00–16:00 аралығында жұмыс істейміз."
+            : "Дүйсенбі – жұма: 09:00–18:00 (13:00 — түскі үзіліс).";
+        hint.classList.toggle("field-hint-warning", isSunday);
+      }
+      dateInput.setCustomValidity(isSunday ? "Жексенбі — демалыс күні." : "");
+    };
+    dateInput.addEventListener("change", updateSlots);
+    updateSlots();
+  }
 });
