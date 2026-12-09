@@ -9,48 +9,33 @@ $userId = (int) $_SESSION['user_id'];
 $error = '';
 $success = '';
 
-// CSRF токенін жасау
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-}
-$csrfToken = $_SESSION['csrf_token'];
-
-function h($value) {
-    return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+// Басқа беттерден келген хабарлама (жаңа жазылу, өңдеу)
+if (isset($_SESSION['flash_success'])) {
+    $success = $_SESSION['flash_success'];
+    unset($_SESSION['flash_success']);
 }
 
-// Күннің нақты дұрыстығын тексеру
-function isValidDate($date) {
-    if (!is_string($date) || $date === '') {
-        return false;
-    }
-
-    $dateObject = DateTime::createFromFormat('!Y-m-d', $date);
-
-    return $dateObject !== false
-        && $dateObject->format('Y-m-d') === $date;
-}
-
-// Жазылуды жою
+// Жазылуды жою (тек өз жазылуы, жұмыс басталмаған болса)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_id'])) {
-    $postedToken = $_POST['csrf_token'] ?? '';
-
-    if (!is_string($postedToken) || !hash_equals($csrfToken, $postedToken)) {
+    if (!csrfIsValid()) {
         $error = 'Қауіпсіздік тексерісінен өту мүмкін болмады. Бетті жаңартып көріңіз.';
     } else {
-        $deleteId = filter_var($_POST['delete_id'], FILTER_VALIDATE_INT);
+        $deleteId = filter_var($_POST['delete_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 
-        if ($deleteId && $deleteId > 0) {
-            $deleteStmt = $pdo->prepare(
-                'DELETE FROM appointments WHERE id = ? AND user_id = ?'
-            );
+        if ($deleteId) {
+            $deleteStmt = $pdo->prepare("
+                DELETE FROM appointments
+                WHERE id = ? AND user_id = ?
+                  AND status NOT IN ('in_progress', 'completed')
+            ");
             $deleteStmt->execute([$deleteId, $userId]);
 
             if ($deleteStmt->rowCount() > 0) {
-                $success = 'Жазылу сәтті жойылды.';
-            } else {
-                $error = 'Жазылу табылмады немесе оны жоюға рұқсатыңыз жоқ.';
+                $_SESSION['flash_success'] = 'Жазылу сәтті жойылды.';
+                header('Location: appointments.php');
+                exit;
             }
+            $error = 'Жазылу табылмады немесе оны жоюға болмайды (жұмыс басталған).';
         } else {
             $error = 'Жазылу нөмірі дұрыс емес.';
         }
@@ -58,15 +43,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_id'])) {
 }
 
 // Іздеу және сүзгілер
-$search = trim($_GET['search'] ?? '');
-$category = $_GET['category'] ?? 'all';
-$dateFrom = $_GET['date_from'] ?? '';
-$dateTo = $_GET['date_to'] ?? '';
+$search = mb_substr(getString('search'), 0, 100);
+$category = getString('category', 'all');
+$status = getString('status', 'all');
+$dateFrom = getString('date_from');
+$dateTo = getString('date_to');
 
 $allowedCategories = ['all', 'diagnostic', 'maintenance', 'repair'];
 
 if (!in_array($category, $allowedCategories, true)) {
     $category = 'all';
+}
+
+$allowedStatuses = ['all', 'pending', 'confirmed', 'in_progress', 'completed', 'cancelled'];
+
+if (!in_array($status, $allowedStatuses, true)) {
+    $status = 'all';
 }
 
 // Күндерді тексеру
@@ -87,7 +79,7 @@ if ($dateFrom !== '' && $dateTo !== '' && $dateFrom > $dateTo) {
 }
 
 // Сұрыптау
-$sort = $_GET['sort'] ?? 'date_desc';
+$sort = getString('sort', 'date_desc');
 
 $allowedSorts = [
     'date_desc' => 'a.appointment_date DESC, a.appointment_time DESC',
@@ -124,6 +116,11 @@ if ($search !== '') {
 if ($category !== 'all') {
     $where .= ' AND s.category = :category';
     $params[':category'] = $category;
+}
+
+if ($status !== 'all') {
+    $where .= ' AND a.status = :status';
+    $params[':status'] = $status;
 }
 
 if ($dateFrom !== '') {
@@ -225,7 +222,7 @@ require_once __DIR__ . '/includes/header.php';
         <?php endif; ?>
 
         <?php if ($error): ?>
-            <div class="notice"><?= h($error) ?></div>
+            <div class="notice notice-error"><?= h($error) ?></div>
         <?php endif; ?>
 
         <form class="catalog-toolbar" method="GET" action="appointments.php">
@@ -244,12 +241,19 @@ require_once __DIR__ . '/includes/header.php';
                 <option value="repair" <?= $category === 'repair' ? 'selected' : '' ?>>Жөндеу</option>
             </select>
 
-            <label>
+            <select name="status">
+                <option value="all">Барлық мәртебе</option>
+                <?php foreach (['pending', 'confirmed', 'in_progress', 'completed', 'cancelled'] as $st): ?>
+                    <option value="<?= $st ?>" <?= $status === $st ? 'selected' : '' ?>><?= h(statusLabel($st)) ?></option>
+                <?php endforeach; ?>
+            </select>
+
+            <label class="toolbar-date">
                 Басталу күні
                 <input type="date" name="date_from" value="<?= h($dateFrom) ?>">
             </label>
 
-            <label>
+            <label class="toolbar-date">
                 Аяқталу күні
                 <input type="date" name="date_to" value="<?= h($dateTo) ?>">
             </label>
@@ -278,86 +282,64 @@ require_once __DIR__ . '/includes/header.php';
 
         <?php if ($appointments): ?>
 
-            <div style="overflow-x:auto;">
-                <table style="width:100%; border-collapse:collapse; min-width:850px;">
+            <div class="table-wrap">
+                <table class="data-table">
 
                     <thead>
-                        <tr style="background:#f1f6ff; text-align:left;">
-                            <th style="padding:13px;">№</th>
-                            <th style="padding:13px;">Көлік</th>
-                            <th style="padding:13px;">Қызмет</th>
-                            <th style="padding:13px;">Күні</th>
-                            <th style="padding:13px;">Уақыты</th>
-                            <th style="padding:13px;">Мәртебесі</th>
-                            <th style="padding:13px;">Әрекет</th>
+                        <tr>
+                            <th>№</th>
+                            <th>Көлік</th>
+                            <th>Қызмет</th>
+                            <th>Күні</th>
+                            <th>Уақыты</th>
+                            <th>Мәртебесі</th>
+                            <th>Әрекет</th>
                         </tr>
                     </thead>
 
                     <tbody>
                     <?php foreach ($appointments as $item): ?>
-                        <tr style="border-bottom:1px solid #e2e8ee;">
+                        <tr>
+                            <td><?= (int)$item['id'] ?></td>
 
-                            <td style="padding:13px;">
-                                <?= (int)$item['id'] ?>
-                            </td>
-
-                            <td style="padding:13px;">
+                            <td>
                                 <?= h($item['make'] . ' ' . $item['model']) ?>
-
                                 <?php if ($item['plate_number']): ?>
-                                    <br>
-                                    <small><?= h($item['plate_number']) ?></small>
+                                    <br><small><?= h($item['plate_number']) ?></small>
                                 <?php endif; ?>
                             </td>
 
-                            <td style="padding:13px;">
+                            <td>
                                 <?= h($item['service_name']) ?>
+                                <br><small><?= number_format((float)$item['base_price'], 0, ',', ' ') ?> ₸ бастап</small>
                             </td>
 
-                            <td style="padding:13px;">
-                                <?= h($item['appointment_date']) ?>
+                            <td><?= h(date('d.m.Y', strtotime($item['appointment_date']))) ?></td>
+
+                            <td><?= h(substr($item['appointment_time'], 0, 5)) ?></td>
+
+                            <td>
+                                <span class="status-badge status-<?= h($item['status']) ?>">
+                                    <?= h(statusLabel($item['status'])) ?>
+                                </span>
                             </td>
 
-                            <td style="padding:13px;">
-                                <?= h(substr($item['appointment_time'], 0, 5)) ?>
-                            </td>
+                            <td class="table-actions">
+                                <?php if (canClientChange($item['status'])): ?>
+                                    <a class="button button-outline button-small"
+                                       href="edit_appointment.php?id=<?= (int)$item['id'] ?>">Өңдеу</a>
+                                <?php endif; ?>
 
-                            <td style="padding:13px;">
-                                <?= h($item['status']) ?>
-                            </td>
-
-                            <td style="padding:13px;">
-
-                                <a
-                                    class="button button-outline"
-                                    href="edit_appointment.php?id=<?= (int)$item['id'] ?>"
-                                >
-                                    Өңдеу
-                                </a>
-
-                                <form
-                                    method="POST"
-                                    action="appointments.php"
-                                    onsubmit="return confirm('Осы жазылуды жойғыңыз келе ме?');"
-                                    style="display:inline-block; margin-top:5px;"
-                                >
-                                    <input
-                                        type="hidden"
-                                        name="csrf_token"
-                                        value="<?= h($csrfToken) ?>"
-                                    >
-
-                                    <input
-                                        type="hidden"
-                                        name="delete_id"
-                                        value="<?= (int)$item['id'] ?>"
-                                    >
-
-                                    <button class="button button-outline" type="submit">
-                                        Жою
-                                    </button>
-                                </form>
-
+                                <?php if (!in_array($item['status'], ['in_progress', 'completed'], true)): ?>
+                                    <form method="POST" action="appointments.php" class="inline-form"
+                                          data-confirm="№<?= (int)$item['id'] ?> жазылуды жойғыңыз келе ме?">
+                                        <?= csrfField() ?>
+                                        <input type="hidden" name="delete_id" value="<?= (int)$item['id'] ?>">
+                                        <button class="button button-outline button-small button-danger" type="submit">Жою</button>
+                                    </form>
+                                <?php else: ?>
+                                    <small class="muted-text">Өзгертуге болмайды</small>
+                                <?php endif; ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>
