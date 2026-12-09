@@ -2,12 +2,13 @@
 $pageTitle = 'Қызметтер';
 $activePage = 'services';
 
+require_once __DIR__ . '/includes/functions.php';
 require_once __DIR__ . '/config/database.php';
 
 // 1. Іздеу және сүзгі параметрлері
-$search = trim($_GET['search'] ?? '');
+$search = mb_substr(getString('search'), 0, 100);
 
-$category = $_GET['category'] ?? 'all';
+$category = getString('category', 'all');
 
 $allowedCategories = [
     'all',
@@ -21,7 +22,7 @@ if (!in_array($category, $allowedCategories, true)) {
 }
 
 // 2. Сұрыптау параметрлері
-$sort = $_GET['sort'] ?? 'newest';
+$sort = getString('sort', 'newest');
 
 $allowedSorts = [
     'newest' => 'created_at DESC, id DESC',
@@ -41,7 +42,8 @@ $where = " WHERE is_active = 1";
 $params = [];
 
 if ($search !== '') {
-    $where .= " AND service_name LIKE ?";
+    $where .= " AND (service_name LIKE ? OR description LIKE ?)";
+    $params[] = '%' . $search . '%';
     $params[] = '%' . $search . '%';
 }
 
@@ -215,11 +217,7 @@ require_once __DIR__ . '/includes/header.php';
                         <div class="service-icon">⚙</div>
 
                         <span class="tag">
-                            <?= htmlspecialchars(
-                                mb_strtoupper($service['category']),
-                                ENT_QUOTES,
-                                'UTF-8'
-                            ) ?>
+                            <?= h(mb_strtoupper(categoryLabel($service['category']))) ?>
                         </span>
 
                     </div>
