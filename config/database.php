@@ -1,10 +1,4 @@
 <?php
-// AutoCare жобасының MySQL дерекқорына PDO арқылы қосылуы.
-//
-// Әдепкі баптаулар — XAMPP (localhost, root, құпиясөз бос).
-// Хостингте config/db_config.php файлы жасалады (үлгі: db_config.example.php).
-// Бұл файл .gitignore ішінде, сондықтан хостинг құпиясөзі GitHub-қа жүктелмейді.
-
 $dbConfig = [
     'host'     => 'localhost',
     'dbname'   => 'autocare_db',
