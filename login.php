@@ -1,29 +1,63 @@
 <?php
 $pageTitle = 'Жүйеге кіру';
 $activePage = 'login';
+
+require_once __DIR__ . '/includes/functions.php';
 require_once __DIR__ . '/config/database.php';
-if (session_status() === PHP_SESSION_NONE) session_start();
+
+// Жүйеге кіріп қойған пайдаланушыны жеке кабинетке жіберу
+if (isset($_SESSION['user_id'])) {
+    header('Location: appointments.php');
+    exit;
+}
+
+// Құпиясөзді таңдап табудан қорғау: 5 сәтсіз әрекеттен кейін 5 минут күту
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOCK_SECONDS = 300;
+
 $error = '';
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $email = trim($_POST['email'] ?? '');
+$email = '';
+
+$lockedUntil = $_SESSION['login_locked_until'] ?? 0;
+if ($lockedUntil > time()) {
+    $minutes = (int)ceil(($lockedUntil - time()) / 60);
+    $error = "Тым көп сәтсіз әрекет жасалды. {$minutes} минуттан кейін қайталап көріңіз.";
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error === '') {
+    $email = postString('email');
     $password = $_POST['password'] ?? '';
-    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') {
+
+    if (!csrfIsValid()) {
+        $error = 'Қауіпсіздік тексерісінен өту мүмкін болмады. Бетті жаңартып көріңіз.';
+    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL) || !is_string($password) || $password === '') {
         $error = 'Email мен құпиясөзді дұрыс енгізіңіз.';
     } else {
         $stmt = $pdo->prepare('SELECT id, full_name, password_hash FROM users WHERE email = ?');
         $stmt->execute([$email]);
         $user = $stmt->fetch();
+
         if ($user && password_verify($password, $user['password_hash'])) {
             session_regenerate_id(true);
+            unset($_SESSION['login_attempts'], $_SESSION['login_locked_until']);
             $_SESSION['user_id'] = (int)$user['id'];
             $_SESSION['user_name'] = $user['full_name'];
-            header('Location: booking.php');
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+            header('Location: appointments.php');
             exit;
+        }
+
+        $_SESSION['login_attempts'] = ($_SESSION['login_attempts'] ?? 0) + 1;
+        if ($_SESSION['login_attempts'] >= MAX_LOGIN_ATTEMPTS) {
+            $_SESSION['login_locked_until'] = time() + LOCK_SECONDS;
+            $_SESSION['login_attempts'] = 0;
+            $error = 'Тым көп сәтсіз әрекет жасалды. 5 минуттан кейін қайталап көріңіз.';
         } else {
             $error = 'Email немесе құпиясөз қате.';
         }
     }
 }
+
 require_once __DIR__ . '/includes/header.php';
 ?>
 <main class="auth-main">
@@ -31,9 +65,10 @@ require_once __DIR__ . '/includes/header.php';
   <section class="auth-panel">
     <span class="step-label">ҚАЙТА ҚОШ КЕЛДІҢІЗ</span><h1>Аккаунтқа <span>кіру</span></h1>
     <p class="auth-subtitle">Жазылуларыңызды басқару үшін жүйеге кіріңіз.</p>
-    <?php if ($error): ?><div class="notice"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
+    <?php if ($error): ?><div class="notice notice-error"><?= h($error) ?></div><?php endif; ?>
     <form class="auth-form" method="POST" action="login.php">
-      <label>Email мекенжайы<input type="email" name="email" placeholder="name@example.com" required value="<?= htmlspecialchars($_POST['email'] ?? '', ENT_QUOTES, 'UTF-8') ?>"></label>
+      <?= csrfField() ?>
+      <label>Email мекенжайы<input type="email" name="email" placeholder="name@example.com" required maxlength="150" value="<?= h($email) ?>"></label>
       <label>Құпиясөз<input type="password" name="password" placeholder="Құпиясөзіңіз" required></label>
       <button class="button button-primary full-button" type="submit">Кіру <span>→</span></button>
     </form>
