@@ -1,8 +1,3 @@
--- AutoCare: бастапқы дерекқор схемасы (келесі PHP/MySQL кезеңдеріне арналған)
-CREATE DATABASE IF NOT EXISTS autocare_db
-  CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE autocare_db;
-
 CREATE TABLE IF NOT EXISTS users (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   full_name VARCHAR(120) NOT NULL,
@@ -11,7 +6,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash VARCHAR(255) NOT NULL,
   role ENUM('client','admin','mechanic') NOT NULL DEFAULT 'client',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS vehicles (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -23,7 +18,7 @@ CREATE TABLE IF NOT EXISTS vehicles (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_vehicles_user FOREIGN KEY (user_id) REFERENCES users(id)
     ON DELETE CASCADE ON UPDATE CASCADE
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS services (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -34,7 +29,7 @@ CREATE TABLE IF NOT EXISTS services (
   estimated_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 60,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS appointments (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -46,13 +41,14 @@ CREATE TABLE IF NOT EXISTS appointments (
   notes TEXT NULL,
   status ENUM('pending','confirmed','in_progress','completed','cancelled') NOT NULL DEFAULT 'pending',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_appointments_slot (appointment_date, appointment_time),
   CONSTRAINT fk_appointments_user FOREIGN KEY (user_id) REFERENCES users(id)
     ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT fk_appointments_vehicle FOREIGN KEY (vehicle_id) REFERENCES vehicles(id)
     ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT fk_appointments_service FOREIGN KEY (service_id) REFERENCES services(id)
     ON DELETE RESTRICT ON UPDATE CASCADE
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS service_history (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -64,7 +60,7 @@ CREATE TABLE IF NOT EXISTS service_history (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_history_appointment FOREIGN KEY (appointment_id) REFERENCES appointments(id)
     ON DELETE CASCADE ON UPDATE CASCADE
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO services (service_name, category, description, base_price, estimated_minutes)
 SELECT 'Компьютерлік диагностика','diagnostic','Электрондық жүйелерді тексеру',8000,45
@@ -75,3 +71,23 @@ WHERE NOT EXISTS (SELECT 1 FROM services WHERE service_name='Май және с�
 INSERT INTO services (service_name, category, description, base_price, estimated_minutes)
 SELECT 'Тежегіш жүйесін жөндеу','repair','Тежегіш жүйесін тексеру және жөндеу',12000,120
 WHERE NOT EXISTS (SELECT 1 FROM services WHERE service_name='Тежегіш жүйесін жөндеу');
+
+-- 15-апта: пагинация мен сүзгілерді көрсету үшін қосымша қызметтер
+INSERT INTO services (service_name, category, description, base_price, estimated_minutes)
+SELECT 'Жүріс бөлігін тексеру','diagnostic','Аспа, амортизатор және рульдік басқаруды тексеру',7000,40
+WHERE NOT EXISTS (SELECT 1 FROM services WHERE service_name='Жүріс бөлігін тексеру');
+INSERT INTO services (service_name, category, description, base_price, estimated_minutes)
+SELECT 'Аккумуляторды тексеру','diagnostic','Аккумулятор мен зарядтау жүйесінің күйін өлшеу',3000,20
+WHERE NOT EXISTS (SELECT 1 FROM services WHERE service_name='Аккумуляторды тексеру');
+INSERT INTO services (service_name, category, description, base_price, estimated_minutes)
+SELECT 'Дөңгелек ауыстыру және теңгеру','maintenance','Маусымдық дөңгелек ауыстыру және балансировка',10000,60
+WHERE NOT EXISTS (SELECT 1 FROM services WHERE service_name='Дөңгелек ауыстыру және теңгеру');
+INSERT INTO services (service_name, category, description, base_price, estimated_minutes)
+SELECT 'Кондиционерге қызмет көрсету','maintenance','Кондиционер жүйесін тексеру және фреон толтыру',15000,60
+WHERE NOT EXISTS (SELECT 1 FROM services WHERE service_name='Кондиционерге қызмет көрсету');
+INSERT INTO services (service_name, category, description, base_price, estimated_minutes)
+SELECT 'Ілініс (сцепление) жөндеу','repair','Ілініс дискісін және жетекті ауыстыру',35000,240
+WHERE NOT EXISTS (SELECT 1 FROM services WHERE service_name='Ілініс (сцепление) жөндеу');
+INSERT INTO services (service_name, category, description, base_price, estimated_minutes)
+SELECT 'Шанақты жөндеу','repair','Шанақтағы шағын зақымдарды түзету және бояу',25000,180
+WHERE NOT EXISTS (SELECT 1 FROM services WHERE service_name='Шанақты жөндеу');
